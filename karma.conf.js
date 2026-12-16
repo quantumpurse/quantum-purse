@@ -2,7 +2,8 @@ const webpack = require("webpack");
 
 module.exports = function (config) {
   config.set({
-    frameworks: ["mocha"],
+    // dao-devnet runs a throwaway CKB dev chain for tests/nervos_dao.test.ts.
+    frameworks: ["mocha", "dao-devnet"],
     files: [
       "tests/*.test.ts",
       {
@@ -10,6 +11,13 @@ module.exports = function (config) {
         type: "wasm",
         served: true,
         included: false,
+      },
+      // The quantum-resistant lock program the DAO tests deploy to the dev chain.
+      {
+        pattern: "tests/fixtures/*.bin",
+        served: true,
+        included: false,
+        watched: false,
       },
     ],
     preprocessors: {
@@ -71,6 +79,7 @@ module.exports = function (config) {
       "karma-chai",
       "karma-chrome-launcher",
       "karma-webpack",
+      require("./tests/devnet/karma_dao_devnet"),
     ],
     logLevel: config.LOG_INFO,
   });
