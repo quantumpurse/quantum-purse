@@ -16,7 +16,9 @@ export const SPHINCSPLUS_LOCK = IS_MAIN_NET
   } : {
     codeHash:
       "0x147ecbb5c5127d982ee1362d2c2bb4267803da2eb006d150e88af6caaa0a7eaf",
-    hashType: "data1",
+    // data2 runs the lock on CKB VM v2. The lock calls ckb_spawn, which only
+    // VM v2 provides, so under data1 no testnet transaction can unlock.
+    hashType: "data2",
     outPoint: {
       txHash:
         "0x631d9a6049fb1fc3790e89d9daf35abe535b5e754cd8c3404319319710f0b106",
