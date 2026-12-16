@@ -18,11 +18,17 @@ import {
   Transaction
 } from "@ckb-ccc/core";
 import { getClaimEpoch } from "./epoch";
-import { QPSigner } from "./ccc-adapter/qp_signer";
+import { QPSigner, SPHINCS_WITNESS_LOCK_SIZE } from "./ccc-adapter/qp_signer";
 import { DB } from "./db";
 import { logger } from './logger';
 
 export { SpxVariant } from "quantum-purse-key-vault";
+
+// The Nervos DAO script loads the whole witness of each withdrawing input into a
+// buffer of this size and rejects the transaction when it is longer
+// (MAX_WITNESS_SIZE and ERROR_WITNESS_TOO_LONG in the deployed dao.c).
+// https://github.com/nervosnetwork/ckb-system-scripts/blob/f25c5ae8824c4907ad94326a0113a03defab9bfc/c/dao.c#L57-L66
+const DAO_MAX_WITNESS_SIZE = 32768;
 
 /**
  * Manages a wallet using the SPHINCS+ post-quantum signature scheme on the Nervos CKB blockchain.
@@ -821,7 +827,9 @@ export default class QuantumPurse extends QPSigner {
    * @param feeRate - The fee rate for the transaction in shannons per byte (default is 1500).
    * @param signOffline - To sign and export the transaction without sending it to the network.
    * @returns A Promise that resolves to a transaction hash when successful.
-   * @throws Error if Light client is not ready / insufficient balance.
+   * @throws Error if Light client is not ready / insufficient balance, or if the parameter set's
+   * signature is too large to share a witness with the Nervos DAO data and this account has no
+   * ordinary (non-DAO) cell to carry it.
    */
   public async daoWithdraw(
     to: string,
@@ -838,29 +846,64 @@ export default class QuantumPurse extends QPSigner {
       this.client.getHeader(withdrawingBlockHash),
     ]);
 
+    const toLock = (await Address.fromString(to, this.client)).script;
     const tx = ccc.Transaction.from({
       headerDeps: [withdrawingBlockHash, depositBlockHash],
-      inputs: [
-        {
-          previousOutput: withdrawingCell.outPoint,
-          since: {
-            relative: "absolute",
-            metric: "epoch",
-            value: ccc.epochToHex(getClaimEpoch(depositBlockHeader!, withdrawBlockHeader!)),
-          },
-        },
-      ],
-      outputs: [
-        {
-          lock: (await Address.fromString(to, this.client)).script,
-        },
-      ],
-      witnesses: [
-        ccc.WitnessArgs.from({
-          inputType: ccc.numLeToBytes(1, 8),
-        }).toBytes(),
-      ],
+      outputs: [{ lock: toLock }],
     });
+
+    // The lock reads its signature from the witness of the first input it guards, and
+    // the Nervos DAO script reads the header index from the witness at the withdrawing
+    // input's own position. With the withdrawing cell first, both share one witness,
+    // which the DAO script rejects when longer than DAO_MAX_WITNESS_SIZE: the case for
+    // the 192f and 256f parameter sets. Those put an ordinary cell of this account first
+    // instead, so the signature goes in its witness and the withdrawing cell's witness
+    // holds only the header index. Smaller signatures keep the single-input layout,
+    // which needs no ordinary cell.
+    const variant = this.getSphincsPlusParamSet();
+    // The deposit block is header_deps[1].
+    const depositHeaderIndex = ccc.numLeToBytes(1, 8);
+    // The size of that shared witness: a signature-sized lock field plus the header index.
+    const sharedWitnessSize = ccc.WitnessArgs.from({
+      lock: new Uint8Array(SPHINCS_WITNESS_LOCK_SIZE[variant]),
+      inputType: depositHeaderIndex,
+    }).toBytes().length;
+    if (sharedWitnessSize > DAO_MAX_WITNESS_SIZE) {
+      const ownAddress = await this.getRecommendedAddressObj();
+      try {
+        await tx.completeInputsAddOne(this);
+      } catch (error) {
+        // This is a white lie to user: top up, a step they already know. The actual reason
+        // is explained above already.
+        if (error instanceof Error && error.message.startsWith("Insufficient CKB")) {
+          throw new Error(
+            `Not enough available CKB to complete this claim. Send at least 73 CKB to ${ownAddress.toString()}, ` +
+              `then try again. This CKB is not spent: it is returned to you in the claim.`
+          );
+        }
+        throw error;
+      }
+      // When claiming to a different address, add an output that returns the CKB of the cell
+      // added by completeInputsAddOne() above to this account. Otherwise completeFeeChangeToOutput()
+      // would put that CKB into output 0, the claim sent to `to`.
+      // When claiming to this account, output 0 (created by Transaction.from above) is already ours,
+      // so completeFeeChangeToOutput() puts that CKB there too, along with the reward minus the fee.
+      if (!toLock.eq(ownAddress.script)) {
+        const ordinaryCell = await tx.inputs[0].getCell(this.client);
+        tx.addOutput({ lock: ownAddress.script, capacity: ordinaryCell.cellOutput.capacity });
+      }
+    }
+
+    const withdrawingInputIndex = tx.inputs.length;
+    tx.addInput({
+      previousOutput: withdrawingCell.outPoint,
+      since: {
+        relative: "absolute",
+        metric: "epoch",
+        value: ccc.epochToHex(getClaimEpoch(depositBlockHeader!, withdrawBlockHeader!)),
+      },
+    });
+    tx.setWitnessArgsAt(withdrawingInputIndex, ccc.WitnessArgs.from({ inputType: depositHeaderIndex }));
 
     // cell deps
     tx.addCellDeps([
@@ -875,6 +918,8 @@ export default class QuantumPurse extends QPSigner {
     ]);
 
     await tx.completeInputsByCapacity(this);
+    // Output 0 (the claim) gets the deposit and reward, minus the fee, plus the ordinary
+    // cell's CKB when claiming to this account.
     await tx.completeFeeChangeToOutput(this, 0, feeRate);
     if (signOffline)
       return (await this.signTransaction(tx));

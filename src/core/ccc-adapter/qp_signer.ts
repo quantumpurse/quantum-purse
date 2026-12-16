@@ -20,6 +20,25 @@ import { IS_MAIN_NET } from "../config";
 import __wbg_init, { KeyVault, SpxVariant } from "quantum-purse-key-vault";
 import { get_ckb_tx_message_all_hash } from "../utils";
 
+/**
+ * Size in bytes of the SPHINCS+ lock's witness `lock` field for each parameter set:
+ * the 5-byte prefix, the public key and the signature.
+ */
+export const SPHINCS_WITNESS_LOCK_SIZE: Record<SpxVariant, number> = {
+  [SpxVariant.Sha2128F]: 17125,
+  [SpxVariant.Shake128F]: 17125,
+  [SpxVariant.Sha2128S]: 7893,
+  [SpxVariant.Shake128S]: 7893,
+  [SpxVariant.Sha2192F]: 35717,
+  [SpxVariant.Shake192F]: 35717,
+  [SpxVariant.Sha2192S]: 16277,
+  [SpxVariant.Shake192S]: 16277,
+  [SpxVariant.Sha2256F]: 49925,
+  [SpxVariant.Shake256F]: 49925,
+  [SpxVariant.Sha2256S]: 29861,
+  [SpxVariant.Shake256S]: 29861,
+};
+
 export class QPSigner extends Signer {
   public accountPointer?: BytesLike;
   protected spxLock: { codeHash: BytesLike, hashType: HashTypeLike };
@@ -127,22 +146,8 @@ export class QPSigner extends Signer {
 
     const tx = Transaction.from(txLike);
     const { script } = await this.getRecommendedAddressObj();
-    const witnessLockSizeMap = {
-      [SpxVariant.Sha2128F]: 17125,
-      [SpxVariant.Shake128F]: 17125,
-      [SpxVariant.Sha2128S]: 7893,
-      [SpxVariant.Shake128S]: 7893,
-      [SpxVariant.Sha2192F]: 35717,
-      [SpxVariant.Shake192F]: 35717,
-      [SpxVariant.Sha2192S]: 16277,
-      [SpxVariant.Shake192S]: 16277,
-      [SpxVariant.Sha2256F]: 49925,
-      [SpxVariant.Shake256F]: 49925,
-      [SpxVariant.Sha2256S]: 29861,
-      [SpxVariant.Shake256S]: 29861,
-    };
     const variant = this.keyVault.variant;
-    const witnessLockSize = witnessLockSizeMap[variant] || 0;
+    const witnessLockSize = SPHINCS_WITNESS_LOCK_SIZE[variant] || 0;
     await tx.prepareSighashAllWitness(script, witnessLockSize, this.client);
     return tx;
   }
