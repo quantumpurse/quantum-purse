@@ -101,6 +101,7 @@
     "recharts": "2.15.3"
   },
   "overrides": {
+    "websocket-driver": "0.8.3",
     "@nervosnetwork/ckb-light-client-js": {
       "@ckb-ccc/core": "npm:ckb-ccc-core-light-client-js-patch@1.12.3"
     }
