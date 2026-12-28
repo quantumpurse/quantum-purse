@@ -1,6 +1,6 @@
-// Karma plugin that runs a throwaway CKB dev chain for the Nervos DAO tests.
+// Karma plugin that runs a throwaway CKB dev chain for the Nervos DAO and transfer tests.
 //
-// The DAO tests (tests/nervos_dao.test.ts) need a real node: it runs the real
+// These tests (nervos_dao and transfer) need a real node: it runs the real
 // Nervos DAO script and checks every transaction the wallet builds. A dev chain
 // makes that practical: its epochs are 10 blocks long, and its IntegrationTest
 // RPC produces blocks on demand, so the DAO's 180-epoch lock period passes in
@@ -52,7 +52,7 @@ function findCkb() {
     version = execFileSync(ckb, ["--version"], { encoding: "utf8" }).trim();
   } catch (error) {
     throw new Error(
-      `The Nervos DAO tests need the ckb node, but "${ckb} --version" failed: ${error.message}. ` +
+      `The Nervos DAO and transfer tests need the ckb node, but "${ckb} --version" failed: ${error.message}. ` +
         "Install ckb from https://github.com/nervosnetwork/ckb/releases and put it on PATH, " +
         "or set CKB_BIN to its path."
     );
@@ -70,7 +70,7 @@ function assertCkbVersion(ckb, version) {
   const firstDifference = found.findIndex((part, i) => part !== MIN_CKB_VERSION[i]);
   if (firstDifference !== -1 && found[firstDifference] < MIN_CKB_VERSION[firstDifference]) {
     throw new Error(
-      `The Nervos DAO tests need ckb ${MIN_CKB_VERSION.join(".")} or newer for its generate_epochs RPC, ` +
+      `The Nervos DAO and transfer tests need ckb ${MIN_CKB_VERSION.join(".")} or newer for its generate_epochs RPC, ` +
         `but ${ckb} is ${found.join(".")}. Install a newer ckb from ` +
         "https://github.com/nervosnetwork/ckb/releases, or set CKB_BIN to one."
     );

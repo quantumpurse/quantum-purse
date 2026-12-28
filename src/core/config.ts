@@ -16,8 +16,11 @@ export const SPHINCSPLUS_LOCK = IS_MAIN_NET
   } : {
     codeHash:
       "0x147ecbb5c5127d982ee1362d2c2bb4267803da2eb006d150e88af6caaa0a7eaf",
-    // data2 runs the lock on CKB VM v2. The lock calls ckb_spawn, which only
-    // VM v2 provides, so under data1 no testnet transaction can unlock.
+    // data2 runs the lock on CKB VM v2, matching the upstream testnet deployment.
+    // The lock checks keys of a single parameter set with exec, which data1 also
+    // supports, but a multisig that mixes parameter sets uses ckb_spawn, which
+    // only VM v2 provides. data2 is the one hash type that unlocks in every case.
+    // The hash type is part of the address, so changing it changes every address.
     hashType: "data2",
     outPoint: {
       txHash:

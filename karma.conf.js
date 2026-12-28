@@ -2,7 +2,7 @@ const webpack = require("webpack");
 
 module.exports = function (config) {
   config.set({
-    // dao-devnet runs a throwaway CKB dev chain for tests/nervos_dao.test.ts.
+    // dao-devnet runs a throwaway CKB dev chain for the nervos_dao and transfer tests.
     frameworks: ["mocha", "dao-devnet"],
     files: [
       "tests/*.test.ts",
@@ -12,7 +12,7 @@ module.exports = function (config) {
         served: true,
         included: false,
       },
-      // The quantum-resistant lock program the DAO tests deploy to the dev chain.
+      // The quantum-resistant lock program those tests deploy to the dev chain.
       {
         pattern: "tests/fixtures/*.bin",
         served: true,
