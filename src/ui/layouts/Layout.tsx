@@ -93,13 +93,8 @@ const Layout: React.FC<AuthLayoutProps> = ({
       {/* <Footer /> */}
       <div className="eq-b1" />
       <div className="eq-b2" />
-      <div className="eq-cord-a" />
-      <div className="eq-cord-b" />
       <div className="eq-field-a" />
       <div className="eq-field-b" />
-      <div className="eq-spin-up" />
-      <div className="eq-spin-down" />
-      <div className="eq-decohere" />
     </div>
   );
 };
