@@ -1,9 +1,10 @@
 import { createModel } from "@rematch/core";
-import QuantumPurse from "../../../core/quantum_purse";
+import QuantumPurse, { SpxVariant } from "../../../core/quantum_purse";
 import { FIND_ACCOUNT_THRESHOLD, STORAGE_KEYS } from "../../utils/constants";
 import { RootModel } from "./index";
 import { Hex } from "@ckb-ccc/core";
 import { DB } from "../../../core/db";
+import { logger } from "../../../core/logger";
 
 interface IAccount {
   name: string;
@@ -132,11 +133,24 @@ export const wallet = createModel<RootModel>()({
           );
         }
 
+        if (await quantum.hasPendingRestoreHint()) {
+          const finished = await quantum.resumeRestoreHint().catch((error) => {
+            logger("error", "Could not resume restore hint registration: " + String(error));
+            return false;
+          });
+          if (!finished) {
+            this.setActive(false);
+            return;
+          }
+        }
+
         const accountsData: any = await this.loadAccounts();
         if (accountsData && accountsData.length !== 0) {
           const preservedAccountLockArgs = await DB.getItem(STORAGE_KEYS.CURRENT_ACCOUNT_POINTER);
   
-          if (preservedAccountLockArgs) {
+          if (preservedAccountLockArgs && accountsData.some((account: IAccount) =>
+            account.spxLockArgs === preservedAccountLockArgs
+          )) {
             await quantum.setAccountPointer(preservedAccountLockArgs);
           } else {
             await DB.setItem(STORAGE_KEYS.CURRENT_ACCOUNT_POINTER, accountsData[0].spxLockArgs);
@@ -290,13 +304,26 @@ export const wallet = createModel<RootModel>()({
         throw error;
       }
     },
-    async importWallet({ srp, password }) {
+    async importWallet({ srp, password, variant, hint, reuseScanStarts }: {
+      srp: Uint8Array;
+      password: Uint8Array;
+      variant: SpxVariant;
+      hint?: File;
+      reuseScanStarts: boolean;
+    }) {
       // each function call to key-vault clears the password bytes buffer,
       // so clone password for the sequential calls
       let clonedPassword: Uint8Array = new Uint8Array(password.length);
       let inloopClonePassword: Uint8Array = new Uint8Array(password.length);
 
       try {
+        quantum.initKeyVault(variant);
+        if (hint || await quantum.hasPendingRestoreHint()) {
+          await quantum.importWithRestoreHint(srp, password, hint, reuseScanStarts);
+          this.setActive(true);
+          return;
+        }
+        await DB.setItem(STORAGE_KEYS.SPHINCS_PLUS_PARAM_SET, variant.toString());
         clonedPassword = password.slice();
         await quantum.importSeedPhrase(srp, password);
 

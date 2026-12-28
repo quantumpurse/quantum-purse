@@ -276,10 +276,14 @@ export const StepCreatePassword: React.FC = () => {
     let clonedPasswordBytes: Uint8Array = new Uint8Array(0);
 
     try {
+      const wallet = QuantumPurse.getInstance();
+      if (await wallet.hasPendingRestoreHint()) {
+        throw new Error("Finish the interrupted import before creating a wallet in this profile.");
+      }
       const parameterSet = formValues.parameterSet;
 
       if (parameterSet) {
-        QuantumPurse.getInstance().initKeyVault(parameterSet);
+        wallet.initKeyVault(parameterSet);
         // store chosen param set to storage, so wallet type retains when refreshed
         await DB.setItem(STORAGE_KEYS.SPHINCS_PLUS_PARAM_SET, parameterSet.toString());
       }
@@ -295,7 +299,7 @@ export const StepCreatePassword: React.FC = () => {
       confirmPasswordInputRef.current.value = '';
 
       await dispatch.wallet.createWallet({ password: passwordBytes });
-      srpRef.current = await QuantumPurse.getInstance().exportSeedPhrase(clonedPasswordBytes);
+      srpRef.current = await wallet.exportSeedPhrase(clonedPasswordBytes);
       setSrpRevealed(true);
       next();
       await DB.setItem(STORAGE_KEYS.WALLET_STEP, WALLET_STEP.SRP.toString());

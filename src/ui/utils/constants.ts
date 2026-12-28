@@ -1,4 +1,4 @@
-import { IS_MAIN_NET } from "../../core/config";
+import { IS_MAIN_NET, SPHINCS_PLUS_PARAM_SET_KEY } from "../../core/config";
 
 export const ROUTES = {
   HOME: "/",
@@ -38,7 +38,7 @@ export const CKB_EXPLORER_URL = IS_MAIN_NET
 export const STORAGE_KEYS = {
   WALLET_STEP: "wallet-step",
   CURRENT_ACCOUNT_POINTER: "account-pointer",
-  SPHINCS_PLUS_PARAM_SET: "spx-variant-id",
+  SPHINCS_PLUS_PARAM_SET: SPHINCS_PLUS_PARAM_SET_KEY,
 };
 
 export const WALLET_STEP = {
