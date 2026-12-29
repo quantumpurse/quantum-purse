@@ -5,6 +5,8 @@ module.exports = function (config) {
     // dao-devnet runs a throwaway CKB dev chain for the nervos_dao and transfer tests.
     frameworks: ["mocha", "dao-devnet"],
     files: [
+      // Prints each test's name as it starts. It holds no tests of its own.
+      "tests/log_running_test.ts",
       "tests/*.test.ts",
       {
         pattern: "node_modules/quantum-purse-key-vault/quantum_purse_key_vault_bg.wasm",
@@ -69,7 +71,8 @@ module.exports = function (config) {
     browsers: ['ChromeWithFlags'],
     customLaunchers: {
       ChromeWithFlags: {
-        base: 'Chrome',
+        // Headless, so a test run does not open a browser window.
+        base: 'ChromeHeadless',
         flags: ['--enable-features=SharedArrayBuffer'],
       },
     },

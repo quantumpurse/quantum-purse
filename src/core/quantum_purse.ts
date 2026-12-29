@@ -877,7 +877,8 @@ export default class QuantumPurse extends QPSigner {
         // is explained above already.
         if (error instanceof Error && error.message.startsWith("Insufficient CKB")) {
           throw new Error(
-            `Not enough available CKB to complete this claim. Send at least 73 CKB to ${ownAddress.toString()}, ` +
+            // getAddress() gives the address as text. ownAddress is a plain object, which prints as "[object Object]".
+            `Not enough available CKB to complete this claim. Send at least 73 CKB to ${this.getAddress()}, ` +
               `then try again. This CKB is not spent: it is returned to you in the claim.`
           );
         }
