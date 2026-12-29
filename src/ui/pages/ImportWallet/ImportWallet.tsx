@@ -20,13 +20,12 @@ import { useDispatch, useSelector } from "react-redux";
 import { useLocation } from "react-router-dom";
 import usePasswordValidator from "../../hooks/usePasswordValidator";
 import { Dispatch, RootState } from "../../store";
-import { WalletStepEnum, STORAGE_KEYS, ROUTES } from "../../utils/constants";
+import { WalletStepEnum, ROUTES } from "../../utils/constants";
 import { cx, formatError } from "../../utils/methods";
 import styles from "./ImportWallet.module.scss";
 import ParamSetSelector from "../../components/sphincs-param-set/param_selector";
-import QuantumPurse, { SpxVariant } from "../../../core/quantum_purse";
+import { SpxVariant } from "../../../core/quantum_purse";
 import { useNavigate } from "react-router-dom";
-import { DB } from "../../../core/db";
 import { utf8ToBytes } from "../../../core/utils";
 import { IS_MAIN_NET } from "../../../core/config";
 
@@ -75,7 +74,9 @@ const ImportWalletProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 };
 
-export const StepCreatePassword: React.FC<BaseStepProps> = ({ form, passwordInputRef, confirmPasswordInputRef }) => {
+export const StepCreatePassword: React.FC<React.PropsWithChildren<BaseStepProps>> = ({
+  form, passwordInputRef, confirmPasswordInputRef, children
+}) => {
   const values = Form.useWatch([], form);
   const [submittable, setSubmittable] = React.useState<boolean>(false);
   const { importWallet: loadingImportWallet } =
@@ -286,6 +287,7 @@ export const StepCreatePassword: React.FC<BaseStepProps> = ({ form, passwordInpu
         </Checkbox>
       </Form.Item>
 
+      {children}
       <Flex align="center" justify="center" gap={16}>
         <Form.Item>
           <Button
@@ -400,6 +402,8 @@ const ImportWalletContent: React.FC = () => {
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const confirmPasswordInputRef = useRef<HTMLInputElement>(null);
   const srpInputRef = useRef<HTMLTextAreaElement>(null);
+  const hintInputRef = useRef<HTMLInputElement>(null);
+  const [hintSelected, setHintSelected] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -412,10 +416,6 @@ const ImportWalletContent: React.FC = () => {
   const onFinish = async ({ parameterSet }: { parameterSet: SpxVariant }) => {
     if (!passwordInputRef.current || !srpInputRef.current || !confirmPasswordInputRef.current) return;
 
-    QuantumPurse.getInstance().initKeyVault(parameterSet);
-    // store chosen param set to storage, so wallet type retains when refreshed
-    await DB.setItem(STORAGE_KEYS.SPHINCS_PLUS_PARAM_SET, parameterSet.toString());
-
     let srpBytes: Uint8Array = new Uint8Array(0);
     let passwordBytes: Uint8Array = new Uint8Array(0);
     try {
@@ -425,7 +425,11 @@ const ImportWalletContent: React.FC = () => {
       passwordBytes = utf8ToBytes(passwordInputRef.current.value);
 
       // if the following line successes, clear the input references. If not, allow to edit inputs again.
-      await dispatch.wallet.importWallet({ srp: srpBytes, password: passwordBytes });
+      const hint = hintInputRef.current?.files?.[0];
+      await dispatch.wallet.importWallet({
+        srp: srpBytes, password: passwordBytes, variant: parameterSet, hint,
+        reuseScanStarts: Boolean(form.getFieldValue("reuseScanStarts")),
+      });
 
       // input cleaning. Either success or throw.
       srpInputRef.current.value = '';
@@ -475,10 +479,41 @@ const ImportWalletContent: React.FC = () => {
         title: "Wallet Type & Password",
         description: "Choose SPHINCS+ variant and create password",
         icon: loadingImportWallet ? <LoadingOutlined /> : <KeyOutlined />,
-        content: <StepCreatePassword form={form} passwordInputRef={passwordInputRef} confirmPasswordInputRef={confirmPasswordInputRef} />,
+        content: (
+          <StepCreatePassword form={form} passwordInputRef={passwordInputRef}
+            confirmPasswordInputRef={confirmPasswordInputRef}>
+            <Form.Item label="Restore hint (optional)" htmlFor="restore-hint">
+              <Flex align="center" wrap="wrap" gap={8}>
+                <input id="restore-hint" ref={hintInputRef} type="file" accept=".json,application/json"
+                  disabled={loadingImportWallet}
+                  onChange={(event) => {
+                    setHintSelected(Boolean(event.target.files?.length));
+                    form.setFieldValue("reuseScanStarts", false);
+                  }} />
+                {hintSelected && (
+                  <Button disabled={loadingImportWallet} onClick={() => {
+                    if (hintInputRef.current) hintInputRef.current.value = "";
+                    setHintSelected(false);
+                    form.setFieldValue("reuseScanStarts", false);
+                  }}>
+                    Remove hint
+                  </Button>
+                )}
+              </Flex>
+            </Form.Item>
+            {hintSelected && (
+              <Form.Item name="reuseScanStarts" valuePropName="checked">
+                <Checkbox disabled={loadingImportWallet}>
+                  Reuse saved scan starts if the source wallet covered your full history.
+                  Leave unchecked to scan from genesis.
+                </Checkbox>
+              </Form.Item>
+            )}
+          </StepCreatePassword>
+        ),
       },
     ],
-    [loadingImportWallet]
+    [loadingImportWallet, hintSelected]
   );
 
   return (

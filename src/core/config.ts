@@ -1,5 +1,6 @@
 // MAIN_NET flag passed in npm build command.
 export const IS_MAIN_NET: boolean = (process.env.MAIN_NET === "true");
+export const SPHINCS_PLUS_PARAM_SET_KEY = "spx-variant-id";
 
 // Quantum-resistant Lock Script contract
 export const SPHINCSPLUS_LOCK = IS_MAIN_NET

@@ -73,9 +73,19 @@ Quantum Purse integrates [CCC](https://github.com/ckb-devrel/ccc) for blockchain
 
 ## Wallet recovery
 
-When you import your seed phrase into Quantum Purse, it automatically restores your wallets by generating child keys sequentially, starting from index 1. The recovery process continues until it encounters 5 consecutive empty accounts (i.e., accounts with no transaction history).
+With a recovery phrase alone, Quantum Purse checks sequentially derived accounts for a balance. On a fresh profile the light client may have no indexed history for these accounts yet, so the import can recreate only the first account. To recover the remaining accounts manually, create them in order and use each account's settings to choose a starting block that covers its history.
 
-**Important:** Currently, recovering wallet on a newly setup Quantum Purse will result in only the first account being created because Light Client is too slow for this process. In such case, create accounts, determine starting block via ckb explorer then set starting blocks manually via each account's context menu.
+### Restore with a saved hint
+
+Before moving to a new device, open **Settings → Accounts → Export restore hint**. Keep the JSON file private alongside your separately backed-up recovery phrase and SPHINCS+ variant. Export it again after creating accounts.
+
+In a fresh profile, import the recovery phrase, choose the original variant and a new password, and select the JSON file under **Restore hint**. Quantum Purse checks the file against the recovery phrase and recreates its recorded accounts before syncing. The file contains the account count and approximate scan starts. It carries no seed, key, balance, or transaction data.
+
+The default scans from genesis. Select **Reuse saved scan starts** if your old wallet's scan starts covered your full history. If you are unsure or have previously advanced a start block, leave it unchecked. The light client can find later activity for the recorded accounts as it syncs. Accounts created after export require a newer hint or manual recreation.
+
+After an interrupted hinted import, reopen the wallet to retry light-client registration. If setup is still incomplete, enter the same recovery phrase, variant and destination password again. Leaving the hint picker empty resumes the saved account list with a scan from genesis.
+
+The hint follows the [Waymark Lite approach](https://talk.nervos.org/t/waymark-recovering-useful-wallet-state-without-starting-from-zero/10819) used by Pocket Node and uses a Quantum Purse-specific file format.
 
 ## Installation
 

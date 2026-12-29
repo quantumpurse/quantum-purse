@@ -1,5 +1,5 @@
 // QuantumPurse.ts
-import { IS_MAIN_NET, SPHINCSPLUS_LOCK, NERVOS_DAO } from "./config";
+import { IS_MAIN_NET, SPHINCSPLUS_LOCK, NERVOS_DAO, SPHINCS_PLUS_PARAM_SET_KEY } from "./config";
 import { KeyVault, Util as KeyVaultUtil, SpxVariant } from "quantum-purse-key-vault";
 import { randomSecretKey, LightClientSetScriptsCommand, ScriptStatus } from "@nervosnetwork/ckb-light-client-js";
 import testnetConfig from "../../light-client/network.test.toml";
@@ -21,6 +21,7 @@ import { getClaimEpoch } from "./epoch";
 import { QPSigner, SPHINCS_WITNESS_LOCK_SIZE } from "./ccc-adapter/qp_signer";
 import { DB } from "./db";
 import { logger } from './logger';
+import { coarsenRestoreStart, openRestoreHint, RestoreHintContext, sealRestoreHint } from "./restore_hint";
 
 export { SpxVariant } from "quantum-purse-key-vault";
 
@@ -29,6 +30,12 @@ export { SpxVariant } from "quantum-purse-key-vault";
 // (MAX_WITNESS_SIZE and ERROR_WITNESS_TOO_LONG in the deployed dao.c).
 // https://github.com/nervosnetwork/ckb-system-scripts/blob/f25c5ae8824c4907ad94326a0113a03defab9bfc/c/dao.c#L57-L66
 const DAO_MAX_WITNESS_SIZE = 32768;
+
+interface PendingRestoreHint {
+  context: RestoreHintContext;
+  starts: number[];
+  proof: string;
+}
 
 /**
  * Manages a wallet using the SPHINCS+ post-quantum signature scheme on the Nervos CKB blockchain.
@@ -51,6 +58,7 @@ export default class QuantumPurse extends QPSigner {
   private syncStatusListeners: Set<(status: any) => void> = new Set();
   private static readonly CLIENT_SECRET_PREFIX = "client-secret-key";
   private static readonly START_BLOCK_PREFIX = "start-block";
+  private static readonly PENDING_RESTORE_HINT = "pending-restore-hint";
 
   /** Constructor that takes sphincs+ on-chain binary deployment info */
   private constructor(scriptInfo: { codeHash: BytesLike, hashType: HashTypeLike }) {
@@ -305,6 +313,135 @@ export default class QuantumPurse extends QPSigner {
     await this.client.setScripts(filters, setMode);
   }
 
+  private restoreHintContext(): RestoreHintContext {
+    return {
+      network: IS_MAIN_NET ? "mainnet" : "testnet",
+      variant: this.getSphincsPlusParamSet(),
+      lock: `${SPHINCSPLUS_LOCK.codeHash}:${SPHINCSPLUS_LOCK.hashType}`,
+    };
+  }
+
+  public async exportRestoreHint(password: Uint8Array): Promise<string> {
+    const phrase = await this.exportSeedPhrase(password);
+    try {
+      const accounts = await this.getAllLockScriptArgs();
+      const starts = await Promise.all(accounts.map(async (args) => {
+        const key = QuantumPurse.START_BLOCK_PREFIX + "_" + args.slice(0, 16);
+        return coarsenRestoreStart(await DB.getItem(key));
+      }));
+      return await sealRestoreHint(phrase, this.restoreHintContext(), starts);
+    } finally {
+      phrase.fill(0);
+    }
+  }
+
+  private async pendingRestoreHint(): Promise<PendingRestoreHint | null> {
+    const pending = await DB.getItem(QuantumPurse.PENDING_RESTORE_HINT);
+    if (pending === null) return null;
+    const plan: PendingRestoreHint = JSON.parse(pending);
+    const { network, variant, lock } = this.restoreHintContext();
+    if (plan.context.network !== network || plan.context.variant !== variant || plan.context.lock !== lock) {
+      throw new Error("Select the original network and SPHINCS+ variant to finish the interrupted import.");
+    }
+    return plan;
+  }
+
+  public async hasPendingRestoreHint(): Promise<boolean> {
+    return (await DB.getItem(QuantumPurse.PENDING_RESTORE_HINT)) !== null;
+  }
+
+  /** Finish registration after a reload or failed light-client call. */
+  public async resumeRestoreHint(): Promise<boolean> {
+    return navigator.locks.request(QuantumPurse.PENDING_RESTORE_HINT, () => this.finishRestoreHint());
+  }
+
+  private async finishRestoreHint(): Promise<boolean> {
+    const pending = await this.pendingRestoreHint();
+    if (!pending) return true;
+    const { starts } = pending;
+    const accounts = await this.getAllLockScriptArgs() as Hex[];
+    if (accounts.length !== starts.length || !this.hasClientStarted) return false;
+    // A fresh client can be behind the source. Use its current tip as an upper
+    // bound, and always submit scan starts, never a previous scan cursor.
+    const tip = starts.some((height) => height > 0)
+      ? (await this.client.getTipHeader()).number : BigInt(0);
+    const floors = starts.map((height) => BigInt(height) < tip ? BigInt(height) : tip);
+    await this.setSellectiveSyncFilter(accounts, floors, LightClientSetScriptsCommand.All);
+    await DB.removeItem(QuantumPurse.PENDING_RESTORE_HINT);
+    return true;
+  }
+
+  public async importWithRestoreHint(
+    phrase: Uint8Array, password: Uint8Array, file?: Blob, reuseScanStarts = false
+  ): Promise<void> {
+    try {
+      await navigator.locks.request(QuantumPurse.PENDING_RESTORE_HINT, async () => {
+        const vault = this.keyVault;
+        if (!vault) throw new Error("KeyVault not initialized!");
+        const context = this.restoreHintContext();
+        const pending = await this.pendingRestoreHint();
+        const proof = file ?? (pending && new Blob([pending.proof]));
+        if (!proof) throw new Error("Select a restore hint to import.");
+        const starts = await openRestoreHint(proof, phrase, context);
+        const accounts = await this.getAllLockScriptArgs();
+        const hasSeed = await vault.has_master_seed();
+        if (pending && hasSeed) {
+          // An interrupted restore may have committed a prefix. Authenticate
+          // the file against the stored phrase before adding to that prefix.
+          const storedPhrase = await this.exportSeedPhrase(password.slice());
+          try {
+            await openRestoreHint(proof, storedPhrase, context);
+          } finally {
+            storedPhrase.fill(0);
+          }
+          if (pending.starts.length !== starts.length || accounts.length > starts.length) {
+            throw new Error("Use the original restore hint to finish the interrupted import.");
+          }
+        } else if (accounts.length > 0 || hasSeed) {
+          throw new Error("A restore hint requires a fresh wallet profile.");
+        }
+
+        // Record intent before committing accounts. During a retry the
+        // stored phrase is reused and already created accounts are retained.
+        await DB.setItem(SPHINCS_PLUS_PARAM_SET_KEY, context.variant.toString());
+        const scanStarts = file && reuseScanStarts ? starts : starts.map(() => 0);
+        const plan: PendingRestoreHint = {
+          context, starts: scanStarts, proof: await sealRestoreHint(phrase, context, scanStarts),
+        };
+        await DB.setItem(QuantumPurse.PENDING_RESTORE_HINT, JSON.stringify(plan));
+        if (!hasSeed) {
+          const importPassword = password.slice();
+          try {
+            await vault.import_seed_phrase(phrase, importPassword);
+          } catch (error) {
+            if (!await vault.has_master_seed()) await DB.removeItem(QuantumPurse.PENDING_RESTORE_HINT);
+            throw error;
+          } finally {
+            importPassword.fill(0);
+          }
+        }
+        if (accounts.length === 0) {
+          await vault.recover_accounts(password, starts.length);
+        } else {
+          for (let index = accounts.length; index < starts.length; index++) {
+            const accountPassword = password.slice();
+            try {
+              await vault.gen_new_account(accountPassword);
+            } finally {
+              accountPassword.fill(0);
+            }
+          }
+        }
+        if (!await this.finishRestoreHint()) {
+          throw new Error("Accounts were restored. Open the wallet again when the light client is ready to finish setup.");
+        }
+      });
+    } finally {
+      phrase.fill(0);
+      password.fill(0);
+    }
+  }
+
   /**
    * Gets the CKB lock script.
    * @param spxLockArgs - The sphincs+ lock script arguments.
@@ -398,11 +535,12 @@ export default class QuantumPurse extends QPSigner {
   /* Clears all local data of the wallet. */
   public async deleteWallet(): Promise<void> {
     const spxLockArgsList = await this.getAllLockScriptArgs();
-    spxLockArgsList.forEach(async (lockArgs) => {
-      await DB.removeItem(QuantumPurse.START_BLOCK_PREFIX + "_" + lockArgs.slice(0, 16));
-    });
+    await Promise.all(spxLockArgsList.map((lockArgs) =>
+      DB.removeItem(QuantumPurse.START_BLOCK_PREFIX + "_" + lockArgs.slice(0, 16))
+    ));
     this.accountPointer = undefined;
     await KeyVault.clear_database();
+    await DB.removeItem(QuantumPurse.PENDING_RESTORE_HINT);
   }
 
   /**
@@ -454,6 +592,9 @@ export default class QuantumPurse extends QPSigner {
   ): Promise<void> {
     try {
       if (!this.keyVault) throw new Error("KeyVault not initialized!");
+      if (await this.hasPendingRestoreHint()) {
+        throw new Error("Finish the interrupted import with its restore hint and password.");
+      }
       await this.keyVault.import_seed_phrase(seedPhrase, password);
     } finally {
       seedPhrase.fill(0);
@@ -486,6 +627,9 @@ export default class QuantumPurse extends QPSigner {
   public async generateMasterSeed(password: Uint8Array): Promise<void> {
     try {
       if (!this.keyVault) throw new Error("KeyVault not initialized!");
+      if (await this.hasPendingRestoreHint()) {
+        throw new Error("Finish the interrupted import before creating a wallet in this profile.");
+      }
       await this.keyVault.generate_master_seed(password);
     } finally {
       password.fill(0);
