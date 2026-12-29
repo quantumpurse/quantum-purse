@@ -46,17 +46,17 @@
     "url": "https://github.com/tea2x/quantum-purse-web-static"
   },
   "devDependencies": {
-    "@babel/core": "7.29.0",
+    "@babel/core": "7.29.21",
     "@babel/preset-env": "7.29.2",
-    "@electron/rebuild": "4.0.3",
-    "@pmmmwh/react-refresh-webpack-plugin": "0.6.2",
+    "@electron/rebuild": "4.2.1",
+    "@pmmmwh/react-refresh-webpack-plugin": "0.6.3",
     "@svgr/webpack": "8.1.0",
     "@types/chai": "5.2.3",
     "@types/mocha": "10.0.10",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "babel-loader": "10.1.1",
-    "baseline-browser-mapping": "2.10.13",
+    "baseline-browser-mapping": "2.11.46",
     "chai": "6.2.2",
     "compression-webpack-plugin": "12.0.0",
     "copy-webpack-plugin": "14.0.0",
@@ -64,7 +64,7 @@
     "electron": "40.6.0",
     "electron-builder": "26.18.0",
     "file-loader": "6.2.0",
-    "html-webpack-plugin": "5.6.6",
+    "html-webpack-plugin": "5.6.8",
     "karma": "6.4.4",
     "karma-chai": "0.1.0",
     "karma-chrome-launcher": "3.2.0",
@@ -81,8 +81,8 @@
     "typescript": "5.9.3",
     "url-loader": "4.1.1",
     "webpack": "5.105.4",
-    "webpack-cli": "7.0.2",
-    "webpack-dev-server": "5.2.3",
+    "webpack-cli": "7.3.4",
+    "webpack-dev-server": "6.4.1",
     "webpack-merge": "6.0.1"
   },
   "dependencies": {
@@ -101,7 +101,12 @@
     "recharts": "2.15.3"
   },
   "overrides": {
-    "websocket-driver": "0.8.3",
+    "domutils": "4.1.2",
+    "css-what": "8.1.0",
+    "css-select@^4": "7.0.0",
+    "minimatch@>=7": "11.0.28",
+    "glob@>=9": "15.0.17",
+    "semver@~7.7.3": "7.8.6",
     "@nervosnetwork/ckb-light-client-js": {
       "@ckb-ccc/core": "npm:ckb-ccc-core-light-client-js-patch@1.12.3"
     }
